@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Face Detection Studio</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --text: #f8fafc;
+      --subtext: #94a3b8;
+      --accent: #22c55e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      background-color: var(--card-bg);
+      border-radius: 16px;
+      padding: 32px;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+      border: 1px solid #334155;
+      text-align: center;
+    }
+
+    h2 { font-size: 1.5rem; margin-bottom: 8px; color: var(--text); }
+    p.description { color: var(--subtext); font-size: 0.9rem; margin-bottom: 24px; }
+
+    .upload-box {
+      border: 2px dashed #475569;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      background: #0f172a50;
+    }
+
+    .upload-box:hover { border-color: var(--primary); background: #0f172a80; }
+
+    input[type="file"] { display: none; }
+
+    .btn {
+      background-color: var(--primary);
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      width: 100%;
+      transition: background 0.2s ease;
+    }
+
+    .btn:hover { background-color: var(--primary-hover); }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 200px;
+      border-radius: 8px;
+      margin-top: 12px;
+      display: none;
+      object-fit: cover;
+    }
+
+    .result-card {
+      margin-top: 24px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #0f172a;
+      display: none;
+      border: 1px solid #334155;
+    }
+
+    .count-badge {
+      font-size: 2.5rem;
+      font-weight: 800;
+      color: var(--accent);
+      margin: 8px 0;
+    }
+
+    .status-text { font-size: 0.9rem; color: var(--subtext); }
+    audio { margin-top: 15px; width: 100%; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h2>Face Detection Studio</h2>
+    <p class="description">Upload an image to count detected faces via AWS Rekognition & Polly</p>
+
+    <div class="upload-box" onclick="document.getElementById('imageInput').click()">
+      <span id="uploadLabel" style="color: var(--subtext);">Click to select an image</span>
+      <input type="file" id="imageInput" accept="image/jpeg, image/png" onchange="handleFileSelect(event)">
+      <img id="preview" class="preview-img" alt="Selected Preview">
+    </div>
+
+    <button class="btn" onclick="uploadImage()">Analyze Image</button>
+
+    <div class="result-card" id="resultCard">
+      <div class="status-text" id="statusHeader">Detected Count</div>
+      <div class="count-badge" id="faceCountDisplay">-</div>
+      <p id="status" class="status-text"></p>
+      <audio id="audioPlayer" controls style="display:none;"></audio>
+    </div>
+  </div>
+
+  <script>
+    // REPLACE WITH YOUR ACTUAL LAMBDA FUNCTION URL OR API GATEWAY ENDPOINT
+    const lambdaUrl = "https://5ztliriturmhmhgpg6vfhus4ba0azncq.lambda-url.us-west-1.on.aws/"; 
+
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (file) {
+        document.getElementById('uploadLabel').innerText = file.name;
+        const preview = document.getElementById('preview');
+        preview.src = URL.createObjectURL(file);
+        preview.style.display = 'block';
+      }
+    }
+
+    function uploadImage() {
+      const fileInput = document.getElementById('imageInput');
+      const status = document.getElementById('status');
+      const resultCard = document.getElementById('resultCard');
+      const faceCountDisplay = document.getElementById('faceCountDisplay');
+      const audioPlayer = document.getElementById('audioPlayer');
+
+      if (fileInput.files.length === 0) {
+        alert("Please select an image first!");
+        return;
+      }
+
+      const file = fileInput.files[0];
+      resultCard.style.display = 'block';
+      faceCountDisplay.innerText = "...";
+      status.innerText = "Processing image and voice rendering...";
+      audioPlayer.style.display = "none";
+
+      const reader = new FileReader();
+      reader.onloadend = async function() {
+        const base64Data = reader.result.split(',')[1];
+
+        try {
+          const res = await fetch(lambdaUrl.trim(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+              image: base64Data,
+              filename: file.name
+            })
+          });
+
+          if (!res.ok) throw new Error("AWS Server error response received.");
+          const result = await res.json();
+          
+          faceCountDisplay.innerText = result.face_count ?? 0;
+          status.innerText = "Analysis Complete!";
+          
+          if (result.audio_url) {
+              audioPlayer.src = result.audio_url;
+              audioPlayer.style.display = "block";
+              audioPlayer.play().catch(e => console.log("Autoplay blocked by browser:", e));
+          }
+        } catch (fetchErr) {
+          status.innerText = "An error occurred during pipeline execution.";
+          faceCountDisplay.innerText = "Error";
+          console.error(fetchErr);
+        }
+      };
+
+      reader.readAsDataURL(file);
+    }
+  </script>
+</body>
+</html>
